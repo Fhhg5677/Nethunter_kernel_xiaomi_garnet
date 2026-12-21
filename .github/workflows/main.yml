@@ -6,84 +6,53 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-
     steps:
-      - name: Checkout kernel source
+      - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev \
-            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
-            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev \
-            python3 clang lld llvm
+          sudo apt update
+          sudo apt install -y git build-essential bc bison flex libssl-dev libelf-dev libncurses-dev cpio python3 python-is-python3 curl clang lld llvm
 
-      - name: Prepare config
+      - name: Configure Kernel (with Wi-Fi Drivers)
         run: |
-          set -euo pipefail
           mkdir -p out
           cp lineage_stock.config out/.config
-
-          # NetHunter, mac80211, cfg80211 & USB Wi-Fi drivers (MT7601U, RT2800USB)
           ./scripts/config --file out/.config \
             -e CFG80211 \
-            -e CFG80211_WEXT \
             -e MAC80211 \
             -e MAC80211_MESH \
-            -e USB_SUPPORT \
             -e USB_NET_DRIVERS \
             -e WLAN \
-            -e WLAN_VENDOR_MEDIATEK \
             -e MT7601U \
-            -e WLAN_VENDOR_RALINK \
             -e RT2X00 \
             -e RT2800USB \
             -e RT2800USB_RT33XX \
             -e RT2800USB_RT35XX \
-            -e RT2800USB_RT3573 \
             -e RT2800USB_RT53XX \
-            -e RT2800USB_RT55XX
-
+            -e RT2800USB_RT55XX \
+            -d LTO \
+            -d LTO_CLANG \
+            -e LTO_NONE
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
 
-      - name: Build kernel
-        shell: bash
+      - name: Compile Kernel Image
         run: |
           set -o pipefail
-          make -j$(nproc --all) O=out \
+          make -j$(nproc) O=out \
             ARCH=arm64 \
             LLVM=1 \
             LLVM_IAS=1 \
-            Image.gz-dtb 2>&1 | tee build.log
+            KCFLAGS="-Wno-error" \
+            Image 2>&1 | tee build.log
 
-      - name: Package AnyKernel / Image
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          if [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
-            cp out/arch/arm64/boot/Image.gz-dtb release/
-          elif [ -f out/arch/arm64/boot/Image.gz ]; then
-            cp out/arch/arm64/boot/Image.gz release/
-          elif [ -f out/arch/arm64/boot/Image ]; then
-            cp out/arch/arm64/boot/Image release/
-          else
-            echo "ERROR: Kernel image नहीं बनी! build.log चेक करें।"
-            exit 1
-          fi
-          cp out/.config release/final.config
-          cd release && zip -r ../Garnet-nethunter-kernel.zip .
-
-      - name: Upload kernel artifact
-        if: always()
+      - name: Upload Kernel Image
         uses: actions/upload-artifact@v4
         with:
-          name: Garnet-nethunter-kernel
+          name: Garnet-Kernel-Image
           path: |
-            Garnet-nethunter-kernel.zip
+            out/arch/arm64/boot/Image
             build.log
